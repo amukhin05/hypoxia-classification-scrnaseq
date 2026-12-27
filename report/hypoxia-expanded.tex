@@ -1,0 +1,469 @@
+\documentclass[letterpaper,10pt]{article}
+\usepackage[margin=0.73in,top=0.64in,bottom=0.82in]{geometry}
+\usepackage{times,graphicx,booktabs,multicol,needspace}
+\pagestyle{plain}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{2pt plus 1pt}
+\setlength{\columnsep}{0.25in}
+\newcommand{\heading}[1]{\par\addvspace{10pt}\refstepcounter{section}\noindent\makebox[\linewidth]{\small\Roman{section}.\quad\MakeUppercase{#1}}\par\nobreak}
+\newcommand{\subhead}[1]{\par\addvspace{6pt}\noindent\textit{#1}\par\nobreak}
+\newcommand{\plot}[2]{\par\addvspace{6pt}\refstepcounter{figure}{\centering\includegraphics[width=\linewidth]{figures/#1.png}\par}\nobreak{\footnotesize\noindent Fig.~\thefigure.\quad #2\par}\addvspace{6pt}}
+\newcommand{\results}[3]{\par\addvspace{8pt}\refstepcounter{table}{\centering\footnotesize TABLE \Roman{table}\\[2pt]\textsc{#1}\par\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}#2@{}}\toprule #3 \bottomrule\end{tabular*}\par}\addvspace{8pt}}
+% Add the project authors above the course line once the byline has been confirmed.
+\begin{document}
+\lefthyphenmin=2\relax\righthyphenmin=3\relax\hyphenation{SmartSeq DropSeq}
+
+\renewcommand{\baselinestretch}{1.015}\normalsize
+\setlength{\emergencystretch}{2em}
+\setlength{\columnsep}{0.3in}
+\begin{center}
+{\LARGE\bfseries Hypoxia Classification from Single-Cell RNA Sequencing Data\par}
+\vspace{5pt}
+{\large Generalisation Across Breast Cancer Cell Lines and Sequencing Technologies\par}
+\vspace{6pt}
+Andrey Mukhin 2026
+\end{center}
+\begin{multicols}{2}
+\raggedcolumns
+
+\noindent\textbf{\textit{Abstract}---This project analyses single-cell RNA sequencing data for binary classification of hypoxia versus normoxia in two breast-cancer cell lines, MCF7 and HCC1806, profiled using two technologies, SmartSeq and DropSeq. The results demonstrated that while strong predictive performance can be achieved within individual datasets, generalization across biological and technical contexts is much more challenging. Performance declined when models were applied to datasets originating from different cell lines or sequencing platforms, showing that both biological variability and technological differences influence the learned representations.}
+
+\needspace{6\baselineskip}\heading{Introduction}
+
+Hypoxia means that cells are growing in a low-oxygen environment. This is important in solid tumors because cancer cells exposed to low oxygen often become harder to treat, more likely to spread, and are linked to worse patient outcomes. In this project, we use single-cell RNA sequencing data, which measures gene activity in individual cells, to investigate whether we can predict whether a cancer cell was grown in hypoxia or normoxia using only its gene-expression profile.
+
+The data come from two breast-cancer cell lines, MCF7 and HCC1806, grown under hypoxic and normoxic conditions. Each cell line was measured using two single-cell sequencing technologies: SmartSeq, which measures fewer cells in greater detail, and DropSeq, which measures many more cells but with sparser per-cell information. The main prediction task is therefore a binary classification problem: assigning each cell to either Hypoxia or Normoxia. The analysis begins by checking the structure and quality of the data, then prepares clean and comparable matrices for later unsupervised learning, supervised learning, and final prediction.
+
+\needspace{6\baselineskip}\heading{Materials and methods}
+
+\textbf{Data:} This analysis uses four training datasets, covering each combination of breast-cancer cell line and sequencing method: MCF7 SmartSeq, HCC1806 SmartSeq, MCF7 DropSeq, and HCC1806 DropSeq. Each dataset contains measurements for 3000 selected genes across many single cells. For SmartSeq, additional metadata and earlier unfiltered/filtered files are also available, which makes it possible to examine how filtering changes the data. The four anonymized test datasets are kept separate for final prediction and are checked only at this stage to ensure they match the training data structure.
+
+\textbf{Labels:} Each cell is labeled as either Hypoxia or Normoxia. For SmartSeq, these labels are taken from the metadata file. For DropSeq, they are extracted from the cell names, where the condition is included at the end of each identifier. Different spellings of the same condition are standardized so that all datasets use the same two labels.
+
+\textbf{Preprocessing and quality control:} The analysis first checks that the files have the expected dimensions, that every cell has a matching label, that the training and test files contain genes in the same order, and that the two classes are represented in the data. It also compares the available SmartSeq unfiltered and filtered files to understand what the filtering step removes before the data are used for later analysis.
+
+\needspace{5\baselineskip}\subhead{Dataset inventory and label balance}
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Composition of the labeled datasets}{lrrr}{Dataset & Cells & Normoxia & Hypoxia\\ \midrule
+MCF7 SmartSeq & 250 & 126 & 124\\
+HCC1806 SmartSeq & 182 & 85 & 97\\
+MCF7 DropSeq & 21,626 & 12,705 & 8,921\\
+HCC1806 DropSeq & 14,682 & 5,783 & 8,899\\ \midrule
+Total & 36,740 & 18,699 & 18,041\\}\end{minipage}\par\medskip
+
+The inventory table summarizes the size and class composition of the four training datasets. All matrices contain 3000 genes, but the number of cells differs substantially across technologies: DropSeq contains roughly 60-90 times as many cells as SmartSeq. The SmartSeq datasets are close to balanced (MCF7 49.6\% hypoxia, HCC1806 53.3\% hypoxia), while the DropSeq datasets are noticeably imbalanced in opposite directions. MCF7 DropSeq is normoxia-heavy (41.3\% hypoxia) and HCC1806 DropSeq is hypoxia-heavy (60.6\% hypoxia). The alignment check confirms that every cell column has exactly one corresponding condition label. These differences in sample size and class balance should be carried into later comparisons of model performance across datasets.
+
+\needspace{5\baselineskip}\subhead{Missing values and numeric types}
+
+Before moving to QC plots and preprocessing, we verify that the expression matrices are numerically well-formed. This check confirms that all expression columns are numeric, that no NaN values are present, and that sparsity is represented as explicit zeros rather than missing values. This is important because downstream QC metrics, transformations, and machine-learning methods assume numeric matrices without missing entries.
+
+We run the check both on the four downstream Filtered\_Normalised\_3000 training matrices and on the additional SmartSeq unfiltered/filtered count matrices used for QC comparison.
+
+The integrity check shows that the loaded expression matrices are suitable for downstream EDA and preprocessing: all expression columns are numeric, no missing values are present, and sparsity is encoded as explicit zero counts/values rather than NaN. This means that no missing-value imputation or row/column deletion is required at this stage.
+
+\needspace{5\baselineskip}\subhead{Test-file compatibility}
+
+The test files are checked only for structural compatibility with the corresponding training files. Specifically, we verify that the same genes appear in the same order. We do not summarize, transform, or use test-set expression values during preprocessing, which avoids leakage into later modeling steps.
+
+All four test files have the same gene order as their corresponding training files. This confirms that future predictions can be generated without additional gene matching or reordering. Since only the gene index was checked, the test-set expression values were not used during preprocessing.
+
+Together, these checks establish a consistent labeled training structure and confirm that the held-out test files use the same gene ordering as their matching training files. The next section examines SmartSeq filtering effects before moving to the filtered and normalized matrices used downstream.
+
+\needspace{6\baselineskip}\heading{Quality control}
+
+SmartSeq is provided at both unfiltered and filtered count-matrix levels, while DropSeq is only available after filtering and normalization. This section therefore uses SmartSeq to inspect what the filtering step removed before moving to the four downstream Filtered\_Normalised\_3000 training matrices.
+
+For each SmartSeq count matrix, we summarise cell-level quality using total counts, detected genes, zero fraction, and mitochondrial fraction. These metrics capture sequencing depth, transcript detection, sparsity, and potential cell stress, and provide a compact basis for comparing unfiltered and filtered data.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{smartseq-qc}{SmartSeq quality control before and after filtering.}\end{minipage}\par\medskip
+
+Filtering removed 16 HCC1806 cells and 70 MCF7 cells. The main effect was on low-quality tails and outliers: lower-quartile library size and detected-gene counts increased, zero fractions decreased, and maximum mitochondrial fraction dropped sharply. This suggests that filtering mainly removed weakly captured or damaged cells rather than shifting the entire expression distribution.
+
+\needspace{5\baselineskip}\subhead{Mitochondrial signal}
+
+Mitochondrial expression can indicate stressed or damaged cells. We therefore check whether high mitochondrial fraction explains the filtering pattern, or whether filtering is mainly driven by low capture depth.
+
+Mitochondrial genes are present in the SmartSeq count matrices (35--36 per matrix), so mitochondrial fraction can be inspected directly. Only a very small number of unfiltered cells exceed 10\% mitochondrial fraction: 1 cell in HCC1806 and 2 cells in MCF7. After filtering, no cells remain above this threshold. The median mitochondrial fraction is also low in all four matrices, around 1.5--1.9\%. This suggests that high mitochondrial content is not the dominant quality problem in these data. Instead, the filtering pattern is more consistent with other QC signals such as low capture depth and low gene detection.
+
+\needspace{5\baselineskip}\subhead{Preprocessing levels}
+
+The SmartSeq data are available as unfiltered counts, filtered counts, and filtered-normalized 3000-gene matrices. We use the unfiltered and filtered SmartSeq files to show what QC changed, while the Filtered\_Normalised\_3000 files are used as the common downstream input, since this is the only comparable preprocessing level available for both SmartSeq and DropSeq.
+
+\needspace{6\baselineskip}\heading{Distributional analysis}
+
+Before downstream analysis, we check whether the Filtered\_Normalised\_3000\_train matrices are already on a modeling-friendly scale or whether they still behave like count-scale expression data. The filename indicates the matrices are normalized, but normalization does not necessarily imply log transformation or variance stabilization.
+
+We first compare basic value-distribution summaries across the four downstream training matrices, using the unfiltered MCF7 SmartSeq matrix as a raw-count reference. We then quantify per-cell skewness before and after applying $\log_2(x+1)$. Strong positive skewness indicates that a small number of large expression values still dominate the scale, supporting log transformation before PCA, clustering, and supervised modeling.
+
+A standard IQR outlier rule is not appropriate here. In sparse single-cell expression data, high values are not necessarily errors. They might be rare but meaningful gene-expression signals. Removing them mechanically would risk deleting biological signal and pushing the matrix further toward zeros. We therefore avoid IQR-based outlier removal and instead evaluate whether a $\log_2(x+1)$ transformation would reduce skewness without distorting the observed expression values.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{expression}{Expression distributions after log transformation, ten sampled MCF7 SmartSeq cells.}\end{minipage}\par\medskip
+
+The log transformation reduces both median per-cell skewness and kurtosis in all four matrices. This means that $\log_2(x+1)$ not only makes the expression distributions less asymmetric, but also reduces the influence of extreme high-expression values.
+
+DropSeq remains more skewed and heavy-tailed than SmartSeq after transformation, which is expected given its much higher sparsity and stronger dropout behavior. We therefore keep the common $\log_2(x+1)$ transformation for all downstream datasets rather than using technology-specific preprocessing. This keeps the analysis comparable across cell lines and sequencing technologies while reducing the dominance of extreme expression values.
+
+\needspace{5\baselineskip}\subhead{Sparsity}
+
+Single-cell RNA-seq matrices contain many zero entries because genes are selectively expressed and because some transcripts are not captured. We quantify sparsity because it affects PCA stability, distance-based clustering, and classifier regularisation.
+
+This comparison also captures a major technology difference. SmartSeq is full-length and deeper per cell, while DropSeq is droplet-based, 3'-tagged, and shallower. We therefore expect DropSeq to have substantially higher sparsity than SmartSeq.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{sparsity}{Sparsity by dataset.}\end{minipage}\par\medskip
+
+The sparsity comparison shows a clear technology effect. DropSeq matrices contain a much larger fraction of zero entries than SmartSeq, despite all four datasets having the same number of selected genes. This difference is expected from the shallower droplet-based protocol and should be considered when comparing PCA structure, clustering, and classifier performance across technologies.
+
+\needspace{5\baselineskip}\subhead{Duplicate genes}
+
+We check for duplicate gene symbols and for rows with identical expression values across all cells. Duplicate features can bias downstream models if they repeat the same signal, but removing them without documentation can make later gene-level interpretation less transparent.
+
+The check is therefore used for reproducibility rather than automatic filtering.
+
+No duplicate gene symbols are present in the downstream matrices. A single identical-expression row is detected in the SmartSeq datasets, while DropSeq has none. We do not drop them at this stage because only one pair was found per SmartSeq dataset and downstream feature handling can decide.
+
+\needspace{5\baselineskip}\subhead{Cross-dataset comparison}
+
+The cross-dataset summary confirms that the analysis-ready matrices have the same feature dimension: 3,000 selected genes. However, they differ substantially in cell count, class balance, sparsity, and per-cell expression depth.
+
+The biggest difference is technological. DropSeq contains far more cells than SmartSeq, but the measurements are much sparser, with about 97.5\% zero entries. SmartSeq contains fewer cells, but has lower sparsity and much larger median library sizes, indicating deeper per-cell coverage.
+
+These differences are important for downstream interpretation. Differences in PCA structure, clustering behavior, or classifier performance may reflect not only biological differences between MCF7 and HCC1806, but also technology-driven effects from SmartSeq versus DropSeq and differences in class balance. Therefore, later model comparisons should be interpreted as cross-dataset comparisons rather than purely biological comparisons.
+
+\needspace{6\baselineskip}\heading{Dimensionality reduction}
+
+We prepare each dataset independently by transposing from genes $\times$ cells to cells $\times$ genes, applying the same $\log_2(x+1)$ transformation, and aligning metadata to the resulting cell index. The output objects are deliberately named per dataset so later PCA and prediction cells cannot pool them accidentally.
+
+\needspace{5\baselineskip}\subhead{Principal component analysis}
+
+We fit PCA independently for each dataset after within-dataset standardization. The component search now uses powers of two (32, 64, 128, 256, 512, 1024) where each value is feasible for the dataset size. PCA itself is fit once per dataset up to the largest feasible value in that grid, so later cells can slice the fitted scores instead of refitting repeatedly. The scree diagnostics include raw explained variance, cumulative variance with 80\% and 90\% thresholds, a threshold-focused zoom, and a log-scaled scree chart to make the long tail of components easier to inspect.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{variance-threshold}{Cumulative explained variance at the 80\% and 90\% thresholds.}\end{minipage}\par\medskip
+
+The threshold-focused cumulative plot makes the 80\% and 90\% targets easier to inspect. If the curve approaches a threshold slowly, then adding more components gives diminishing but still nonzero reconstruction value. This supports the power-of-two grid strategy: it is more useful to test broad scales such as 64, 128, 256, and 512 than to overinterpret a single exact component count from a noisy curve.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{pca}{Principal component scores by oxygen condition.}\end{minipage}\par\medskip
+
+The PCA scatter plots should be read as a low-dimensional diagnostic, not as a final statement about separability. The first two or three PCs often explain only a small fraction of total expression variance, so overlap in these views does not prove that hypoxia/normoxia is impossible to classify. The practical reading is: clear separation in PC1/PC2 would be strong evidence that the condition dominates the largest variance axes, while mixed colors mean the signal is either weaker, distributed across many PCs, nonlinear, or better captured by supervised projections such as PLS-DA.
+
+The preliminary pattern is that MCF7 appears to show cleaner condition-related separation than HCC1806, while technology-specific differences remain visible when comparing SmartSeq and DropSeq. That is biologically and technically plausible: cell lines can change the transcriptional response to hypoxia, and sequencing technology changes sparsity/noise. The main conclusion is therefore cautious: PCA gives useful structure checks, but it should not be used alone to decide whether dimensionality reduction helps prediction.
+
+\needspace{5\baselineskip}\subhead{UMAP on PCA scores}
+
+UMAP is used only as a visualization layer on PCA scores, not on the original 3,000-gene matrices. The input is the first 32 PCs where available, matching the smallest value in the high-range component grid. This keeps PCA as the denoising step and makes UMAP more tractable. The embeddings are qualitative views of local structure and should later be compared with supervised model results rather than treated as proof of predictive performance.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{umap}{UMAP on PCA scores, coloured by condition.}\end{minipage}\par\medskip
+
+The UMAP views support the same cautious interpretation as the PCA plots, but with stronger emphasis on local neighborhoods. MCF7 shows more visually coherent condition-related grouping than HCC1806, whereas HCC1806 appears more mixed in the low-dimensional view. Because UMAP is fitted on PCA scores and partly sampled for large datasets, the plot is best treated as a qualitative map of local structure rather than a quantitative score.
+
+\needspace{6\baselineskip}\heading{Clustering}
+
+The clustering block is useful because it separates three questions that are easy to confuse. First, do cells form compact groups in the chosen feature space? That is what silhouette mainly reflects. Second, do those groups correspond to hypoxia and normoxia? That is what ARI, NMI, and dominant-label fractions measure. Third, are the groups stable enough to trust? That is where noise fraction, cluster sizes, and consistency across k-means, hierarchical clustering, KNN-graph methods, and DBSCAN become important.
+
+\needspace{5\baselineskip}\subhead{Unsupervised clustering}
+
+K-means is the main baseline because it is simple, fast, and gives a clear first answer about compact group structure. We run it in two forms: standard k-means on the reduced PCA/DR features for interpretability, and mini-batch k-means on the full standardized 3,000-gene matrices. The metric table should be read by dataset: high silhouette means compact clusters in the fitted feature space, while high ARI/NMI means those clusters also agree with hypoxia/normoxia labels. If silhouette is high but ARI/NMI is low, the data cluster, but not by condition.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{kmeans}{Oxygen condition overlaid on the selected k-means projections.}\end{minipage}\par\medskip
+
+The k-means analysis shows that the clearest structure appears in the SmartSeq data, especially for MCF7, where the clusters are strongly label-skewed, and the condition agreement is very high. HCC1806 SmartSeq is weaker and more mixed, which suggests that the unsupervised split exists but does not cleanly map onto hypoxia status. In the DropSeq datasets, the clustering still finds nontrivial structure, but the agreement with condition is more moderate, which is consistent with the idea that DropSeq sparsity and technical variation are contributing to the geometry.
+
+\needspace{5\baselineskip}\subhead{Cross-method comparison}
+
+This comparison is intentionally compact. Silhouette describes geometric compactness in the feature space where the method was fitted, while ARI/NMI against condition describe post-hoc agreement with hypoxia/normoxia labels. A strong clustering candidate should not only have good silhouette; it should also avoid excessive noise and show at least some condition agreement. Full-data k-means and KNN graph components are included specifically to check whether the original 3,000-gene space contains structure that the PCA view may hide.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{clusters}{Silhouette scores and condition agreement.}\end{minipage}\par\medskip
+
+The main result is that the clustering signal is strongest in MCF7 SmartSeq, where several methods produce both compact clusters and very high condition agreement. HCC1806 SmartSeq shows weaker structure, which suggests that the geometry is present but less cleanly aligned with the target label. The DropSeq datasets are more mixed: they often show nontrivial structure, but that structure is less directly tied to hypoxia and is more likely to reflect sparsity, technical variation, or broader transcriptional heterogeneity.
+
+The main limitation is that clustering is unsupervised while the project goal is supervised classification. A visually clean cluster is not automatically a good classifier, and a mixed plot does not prove the target is unpredictable. Single-cell data are sparse, high-dimensional, and noisy, so the condition signal may be distributed across many genes or may appear only through interactions that basic clustering does not capture well. PCA plots are especially limited because the first two components can only show a small projection of the full structure.
+
+\needspace{6\baselineskip}\heading{Supervised classification}
+
+This section evaluated supervised classifiers for predicting hypoxia versus normoxia within each labelled training dataset. The four datasets were deliberately kept separate so that the results reflect within-dataset classification performance rather than cross-cell-line or cross-technology generalisation. Several model families were compared, including logistic regression, linear SVM, random forest, PCA followed by logistic regression, and Gaussian Naive Bayes. These models were chosen to test different assumptions about the hypoxia signal: whether it is approximately linear, margin-based, nonlinear, lower-dimensional, or detectable even with a simple probabilistic baseline.
+
+\needspace{5\baselineskip}\subhead{Cross-validation and metrics}
+
+Across the benchmark, model performance was assessed using cross-validation and multiple metrics, including ROC-AUC, F1 score, balanced accuracy, and accuracy. ROC-AUC was used as the main comparison metric because it is threshold-independent, while F1 score and balanced accuracy were included because the hypoxia and normoxia classes are not perfectly balanced. Feature selection, scaling, PCA, and variance filtering were placed inside the cross-validation pipelines so that preprocessing was learned only from the training folds. This reduces the risk of information leakage and makes the reported validation performance more reliable.
+
+For the large DropSeq datasets, model comparison was performed on a stratified subsample to keep the benchmark computationally feasible. This is a limitation because the DropSeq results are based on representative subsets rather than every available cell. However, the subsampling preserved the hypoxia/normoxia class proportions and was used only for model screening and comparison, not for final test-set prediction. The SmartSeq datasets were small enough to evaluate using all available labelled cells.
+
+\needspace{5\baselineskip}\subhead{Classifier performance}
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Selected classifiers with ANOVA feature selection}{ll}{Dataset & Selected classifier\\ \midrule
+MCF7 SmartSeq & L2 logistic regression\\
+HCC1806 SmartSeq & Random forest\\
+MCF7 DropSeq & L2 logistic regression\\
+HCC1806 DropSeq & Random forest\\}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{auc-a}{MCF7 SmartSeq classifier comparison.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{auc-b}{HCC1806 SmartSeq classifier comparison.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{auc-c}{MCF7 DropSeq classifier comparison.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{auc-d}{HCC1806 DropSeq classifier comparison.}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Confusion matrices}
+
+While the ROC-AUC does measure ranking performance, it does not show the classes that are misclassified. As such, we decided to use confusion matrices to diagnose the best model for each dataset. This is because confusion matrices show whether errors are balanced between hypoxia and normoxia. Furthermore, it also shows whether one condition is systematically harder to predict.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{confusion}{Confusion matrices for the best model in each dataset.}\end{minipage}\par\medskip
+
+\needspace{6\baselineskip}\heading{Cross-dataset transfer}
+
+To determine whether hypoxia-associated transcriptional signatures generalize across experimental systems, a pairwise transfer-learning framework was implemented. In each experiment, a classifier was trained using one dataset and evaluated on a different dataset. Because gene availability varies between studies, training and testing were restricted to the subset of genes shared by both datasets.
+
+Formally, if $G_{train}$ and $G_{test}$ denote the gene sets available in the source and target datasets, the feature space used for transfer learning was restricted to the intersection of genes present in both datasets:
+
+$$
+G_{shared} = G_{train} \cap G_{test}
+$$
+
+This procedure provides a direct assessment of biological transferability. Strong performance indicates that the model has learned transcriptional patterns associated with hypoxia that extend beyond a single dataset, while poor performance suggests greater dependence on dataset-specific biological or technical characteristics.
+
+The best model according to a weighted average of the evaluation metrics was the Logistic L2 ANOVA model.
+
+\needspace{5\baselineskip}\subhead{Transfer performance matrices}
+
+The transfer-learning results were summarized using performance matrices in which rows correspond to training datasets and columns correspond to testing datasets. Each entry represents the performance achieved when a model trained on one dataset is applied to another dataset, using ROC-AUC, accuracy, or F1 score as the evaluation metric.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{transfer-auc}{Train-versus-test performance matrix, ROC-AUC. Diagonal: training scores.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{transfer-accuracy}{Train-versus-test performance matrix, accuracy. Diagonal: training scores.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{transfer-f1}{Train-versus-test performance matrix, F1 score. Diagonal: training scores.}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Dataset shift}
+
+To better understand the sources of performance variation, transfer-learning experiments were grouped according to the type of dataset shift involved. These categories distinguish between differences arising from sequencing technology, biological context, or a combination of both factors.
+
+By separating transfer results into shift categories, it becomes possible to determine whether certain forms of variation are more disruptive to classifier performance than others. This provides a more detailed interpretation than simply averaging transfer-learning results across all dataset pairs.
+
+\needspace{5\baselineskip}\subhead{Transfer asymmetry}
+
+Transferability between two datasets is not necessarily symmetric. A model trained on dataset A may generalize effectively to dataset B, while the reverse transfer may perform substantially worse.
+
+To investigate this possibility, transfer performance was compared in both directions for each dataset pair. Asymmetries in transfer performance may reveal differences in dataset complexity, biological heterogeneity, or the extent to which one dataset captures a broader hypoxia-response program.
+
+\needspace{6\baselineskip}\heading{Feature stability}
+
+After evaluating transfer-learning performance, feature stability was examined to determine whether similar genes were selected across independent datasets. Genes that are repeatedly selected across datasets are more likely to represent robust hypoxia-associated biomarkers rather than dataset-specific artefacts.
+
+To ensure comparability, the same reference model was used across datasets for feature-selection analysis. Specifically, the transfer model selected was reused for feature-stability analysis. Genes retained by the model's feature-selection step were extracted from each dataset and compared to identify stable hypoxia-associated biomarkers.
+
+\needspace{5\baselineskip}\subhead{Jaccard similarity}
+
+The similarity between dataset-specific gene signatures was quantified using the Jaccard index,
+
+$$
+J(A,B) = \frac{|A \cap B|}{|A \cup B|}
+$$
+This metric measures the proportion of shared genes relative to the total number of unique genes selected by two datasets. Higher Jaccard values indicate stronger agreement between feature-selection outcomes and therefore greater stability of the inferred hypoxia signature.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{jaccard}{Jaccard similarity of dataset-specific gene sets.}\end{minipage}\par\medskip
+
+Gene-set stability across datasets was generally low, with Jaccard similarities ranging from 0.026 to 0.089. This indicates that the most predictive genes identified in each dataset showed limited overlap. Such variability may reflect biological differences between cell lines, technological differences between sequencing platforms, or some other instability in feature selection. Most importantly, low overlap at the individual-gene level does not necessarily mean inconsistent biological signals, as different genes may represent the same underlying hypoxia-related pathways.
+
+\needspace{5\baselineskip}\subhead{Gene frequency}
+
+To identify the most reproducible biomarkers, the frequency with which each gene appeared across dataset-specific signatures was calculated. Genes selected repeatedly across independent datasets represent strong candidates for universal hypoxia-associated markers.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{frequency}{The 25 most frequently selected genes.}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Consensus genes}
+
+To construct a robust feature set for downstream analyses, a consensus hypoxia signature was defined using genes selected in at least three independent datasets. This approach balances reproducibility and inclusiveness by retaining genes that demonstrate consistent predictive value across multiple biological contexts.
+
+Restricting the model to a consensus feature set may improve interpretability, but it can also remove useful dataset-specific information. To quantify this trade-off, predictive performance obtained using the consensus signature was compared with that of the best-performing dataset-specific models.
+
+This comparison evaluates whether a compact and reproducible gene set can retain most of the predictive power achieved by larger dataset-specific signatures.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Consensus signature, exploratory results}{lrrrr}{Dataset & Genes & Accuracy & F1 & AUC\\ \midrule
+MCF7 SmartSeq & 28 & 1.000 & 1.000 & 1.000\\
+HCC1806 SmartSeq & 27 & 0.984 & 0.984 & 0.995\\
+MCF7 DropSeq & 12 & 0.898 & 0.876 & 0.959\\
+HCC1806 DropSeq & 29 & 0.795 & 0.815 & 0.876\\}\end{minipage}\par\medskip
+
+This evaluation addresses an important trade-off between interpretability and predictive performance. Although reducing the number of features may simplify biological interpretation, excessive reduction could remove informative signals and decrease classification accuracy.
+
+\needspace{6\baselineskip}\heading{Multi-dataset training}
+
+An important practical question remains: does combining datasets actually improve predictive performance compared with training on only a single source dataset?
+
+To address this question, we compared two training strategies for each held-out dataset:
+
+\begin{enumerate}\item Multi-dataset training, where all available datasets except the test dataset were combined into a single training set.
+\item Best single-dataset training, where models trained on individual datasets were evaluated on the held-out dataset and only the strongest performer was retained.\end{enumerate}
+
+The performance achieved under multi-dataset and single-dataset training strategies was visualized for each held-out dataset using accuracy, F1 score, and ROC-AUC. Comparing these metrics allows direct assessment of whether combining datasets improves predictive performance relative to training on the best individual dataset, while accounting for potential challenges introduced by increased biological and technical heterogeneity.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{pooled-accuracy}{Multi-dataset versus best single-dataset training, accuracy.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{pooled-f1}{Multi-dataset versus best single-dataset training, F1 score.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{pooled-auc}{Multi-dataset versus best single-dataset training, ROC-AUC.}\end{minipage}\par\medskip
+
+To provide a global assessment of the effect of dataset integration, average performance metrics were calculated across all held-out datasets. Mean ROC-AUC, mean F1 score, and average performance improvements were used to summarize the overall benefit of multi-dataset training.
+
+Because individual transfer experiments can be influenced by dataset-specific characteristics, aggregated metrics provide a more reliable estimate of the practical value of combining multiple biological contexts during model development.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Mean performance across four held-out datasets}{lrr}{Metric & Multi-dataset & Best single source\\ \midrule
+Accuracy & 0.800 & 0.783\\
+F1 & 0.787 & 0.768\\
+ROC-AUC & 0.849 & 0.935\\}\end{minipage}\par\medskip
+
+\needspace{6\baselineskip}\heading{Pooled classification}
+
+All four training datasets are first aligned to their common gene space and combined into a single joined training matrix. This joined matrix is then used in the following step to perform model selection directly on the combined multi-dataset training set.
+
+The key change is that the joined classifier is now selected using cross-validated performance on the joined training matrix, or on a stratified subset of that matrix when the full dataset is large. After model selection, the selected estimator is retrained on the complete joined training matrix.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Joined training matrix and model selection}{lr}{Training cells & 36,740\\Shared genes & 70\\Model selection subset & 8,000\\Selected model & Extra Trees (ANOVA)\\Cross-validation ROC-AUC & 0.9143\\}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Leave-one-cell-line-out generalisation}
+
+Leave-one-dataset-out experiments evaluate robustness to unseen datasets, but datasets may still contain related biological systems. To assess whether the model captures hypoxia biology rather than cell-line-specific signatures, a stricter validation strategy was performed.
+
+For each iteration, all datasets originating from one cell line were excluded during training and reserved exclusively for testing. The classifier was then trained using data from the remaining cell lines and evaluated on the unseen cell-line group.
+
+Successful performance under this setting indicates that the learned representation is not dependent on a particular cellular background and instead reflects biological processes associated with hypoxic response.
+
+\needspace{5\baselineskip}\subhead{Leave-one-technology-out generalisation}
+
+Single-cell transcriptomic datasets generated using different sequencing technologies often exhibit substantial technical variation. Models trained on one platform may therefore fail when applied to data generated using another.
+
+To evaluate robustness to technical differences, a leave-one-technology-out analysis was performed. Datasets produced by one sequencing technology were excluded from training and used only for testing, while the model was trained using data from the remaining technologies.
+
+This experiment provides an estimate of how well the classifier can tolerate platform-specific biases and whether the hypoxia signal remains detectable across different experimental protocols.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\results{Performance after refitting by held-out group}{lrrr}{Held-out group & Accuracy & F1 & ROC-AUC\\ \midrule
+HCC1806 & 0.527 & 0.479 & 0.617\\
+MCF7 & 0.624 & 0.676 & 0.886\\ \midrule
+DropSeq & 0.491 & 0.658 & 0.478\\
+SmartSeq & 0.461 & 0.572 & 0.443\\}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Final test-set prediction}
+
+Each within-dataset classifier is refit on the full labelled training matrix for that dataset using the best hyperparameters found. It is then applied only to the matching anonymised test file.
+
+The joined classifier is the final multi-dataset hypoxia model. It is trained on the genes shared by all four training datasets, then applied separately to each anonymised test file.
+
+\needspace{6\baselineskip}\heading{Conclusion}
+
+This project investigated the extent to which hypoxia-associated transcriptional signals can be transferred across different cell lines and sequencing technologies. The results demonstrated that while strong predictive performance can be achieved within individual datasets, generalization across biological and technical contexts is much more challenging. Performance declined when models were applied to datasets originating from different cell lines or sequencing platforms, showing that both biological variability and technological differences influence the learned representations.
+
+The strongest results were observed when training and testing were performed within the same biological and technological context. These findings suggest that hypoxia prediction is highly context-dependent and that models trained on limited data should be applied cautiously when extrapolating to substantially different datasets.
+
+\end{multicols}\clearpage\begin{multicols}{2}\raggedcolumns
+
+\par\needspace{8\baselineskip}\begin{center}\large\textsc{Appendix A. PCA diagnostics}\end{center}
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{scree}{Explained variance by component.}\end{minipage}\par\medskip
+
+The raw scree plots show how quickly each dataset's PCA variance decays. A steep early drop means a small number of components capture the dominant expression patterns; a long flat tail means information is spread across many weak axes. For this project, a flat tail is expected because single-cell RNA-seq data are sparse and noisy. The practical conclusion is that low individual PC variance does not make PCA useless, but it warns against relying only on PC1/PC2 visual separation.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{cumulative}{Cumulative explained variance.}\end{minipage}\par\medskip
+
+The cumulative-variance plots answer whether the selected component grid reaches conventional reconstruction thresholds such as 80\% or 90\%. If a dataset does not reach those thresholds even at high component counts, variance is distributed broadly across many genes and cells. The conclusion is methodological: downstream component choices should be judged by classifier performance and stability, not by forcing every dataset to hit an arbitrary reconstruction threshold.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{log-scree}{Log-scale scree plots.}\end{minipage}\par\medskip
+
+The log-scale scree plot exposes the small but persistent variance carried by later PCs. On a linear scale this tail can look almost flat, but on a log scale it shows whether later components still contain structured signal rather than pure numerical residue. The cautious conclusion is that later PCs may still help supervised classification, especially if condition-related information is not aligned with the first few high-variance axes.
+
+Low PCA explained variance is not, by itself, a reason to discard dimensionality reduction. In sparse and noisy scRNA-seq matrices, global reconstruction variance can be a weak proxy for classification value. PCA, Factor Analysis, ICA, Sparse PCA, and Random Projection are mainly unsupervised or reconstruction/distance-oriented. PLS-DA is different because it uses the condition labels and may find discriminative structure even when no unsupervised method preserves more than about 70\% variance. This makes PLS-DA a strong analytical candidate for later supervised experiments, but it should not be declared best until cross-validation compares downstream classifier performance across the saved DR feature sets.
+
+\par\needspace{8\baselineskip}\begin{center}\large\textsc{Appendix B. Alternative projections}\end{center}
+
+\needspace{5\baselineskip}\subhead{Kernel PCA}
+
+Kernel PCA is tested only with linear and low-degree poly kernels. RBF is excluded because it builds a dense sample-by-sample kernel matrix and is not suitable for the large DropSeq datasets here. Even polynomial Kernel PCA can be expensive, so this cell runs only when the number of cells is a fixed safety threshold and records skipped settings otherwise.
+
+\needspace{5\baselineskip}\subhead{Factor analysis}
+
+Probabilistic PCA is not directly exposed in sklearn, so this notebook uses FactorAnalysis as the closest practical latent Gaussian-factor model. Factor Analysis is fit independently per dataset and stored using the same registry. Large DropSeq fits are guarded by a cell-count threshold because full Factor Analysis can be slow on tens of thousands of cells and 3,000 genes.
+
+\needspace{5\baselineskip}\subhead{PLS-DA}
+
+PLS-DA is the main supervised dimensionality-reduction candidate in this section. Unlike PCA, it does not try to reconstruct global variance; it tries to find directions that covary with the hypoxia/normoxia label. To keep runtime controlled, the implementation fits PLS-DA on PCA-denoised scores rather than on the full 3,000-gene matrix. This still gives PLS-DA access to a high-dimensional representation, but avoids repeatedly solving supervised projections on the largest raw DropSeq matrices.
+
+The component grid is capped at 128 components for PLS-DA. That is intentionally generous for a binary target, where hundreds of supervised latent dimensions are usually more than enough for downstream classifiers. Requests the cap are recorded as skipped instead of being silently compressed, so the comparison table remains honest.
+
+\needspace{5\baselineskip}\subhead{Independent component analysis}
+
+FastICA tests whether independent latent sources provide useful prediction features. ICA now inherits the larger power-of-two grid where feasible, but large DropSeq datasets are still skipped by default because ICA can be unstable and expensive at this scale. Skipped settings are recorded in the method-status table instead of being hidden.
+
+\needspace{5\baselineskip}\subhead{Sparse PCA}
+
+Sparse PCA is included as a sparse latent projection baseline, but the standard SparsePCA solver is too slow for this notebook, especially on DropSeq. The implementation uses MiniBatchSparsePCA on PCA-denoised inputs rather than on the full 3,000-gene matrix. This keeps the representation high-dimensional enough to be useful while avoiding a raw sparse dictionary-learning problem over tens of thousands of cells.
+
+The sparse component cap is 128. That is high enough to test a useful range (32, 64, 128) while avoiding the runtime and convergence problems that usually appear at 256+ sparse components. For large datasets, the model is fit on a stratified cell sample and then used to transform all cells. Larger requested component values are recorded as skipped with an explicit reason.
+
+\needspace{5\baselineskip}\subhead{Random projection}
+
+Random projection is a fast baseline that approximately preserves distances without learning a data-specific latent space. It now uses the same power-of-two component grid as the other methods wherever the requested dimension is smaller than the original 3,000-gene space. This gives a cheap high-dimensional reference against the learned DR methods.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{availability}{Available feature sets by method and dataset.}\end{minipage}\par\medskip
+
+The feature-availability chart is mainly an audit of practicality. Standard PCA produces the broadest and most reliable set of reduced matrices because it is fast, deterministic enough with a fixed seed, and easy to slice across component counts. Many alternatives are intentionally capped or skipped because their cost grows quickly on large DropSeq matrices. This does not prove PCA is predictively best; it means PCA is the strongest operational baseline and the safest representation to carry into downstream classifiers.
+
+The reporting conclusion is that method availability itself matters. A theoretically attractive method that only runs on the smallest datasets is less useful for a consistent four-dataset workflow. PLS-DA remains analytically important because it is supervised, but final model selection should still depend on cross-validated classification scores rather than on how many feature sets a method produced.
+
+\par\needspace{8\baselineskip}\begin{center}\large\textsc{Appendix C. Clustering diagnostics}\end{center}
+
+\needspace{5\baselineskip}\subhead{Full-data k-means}
+
+This cell repeats k-means on the full standardized gene-expression feature space rather than on PCA scores. Mini-batch k-means keeps runtime bounded while still using all cells and all 3,000 genes. The key interpretation is whether full-data clusters improve post-hoc agreement with condition compared with reduced-space k-means. If they do, PCA may have compressed away useful structure. If they do not, the reduced PCA representation is probably sufficient for this kind of unsupervised geometry check.
+
+The analysis suggests that full-data k-means does improve the clustering story for SmartSeq, especially MCF7, but it does not rescue the DropSeq datasets. So the conclusion is mixed: PCA may hide some useful biology in at least one SmartSeq case, but the simpler PCA-based clustering is still sufficient as a general exploratory tool because the main qualitative pattern does not change for the harder datasets. In report language, the safest phrasing is that full-data k-means confirms a very strong condition signal in MCF7 SmartSeq, gives only moderate help in HCC1806 SmartSeq, and does not materially improve condition recovery in either DropSeq dataset.
+
+\needspace{5\baselineskip}\subhead{KNN graph clustering}
+
+KNN is used here as an unsupervised graph method on the full standardized 3,000-gene matrices. The neighbor counts are deliberately higher (30, 50, 75) to avoid unstable tiny components, but the graph is pruned by distance quantiles so it does not collapse into one giant connected component. Connected components after pruning become candidate clusters, and very small components are treated as noise. This is cheaper than hierarchical clustering and is meant to detect local full-gene neighborhoods that PCA might hide.
+
+The KNN graph analysis indicates that full-gene neighborhood structure is much less stable than the PCA-based clustering. Many settings produce only one connected component or a weakly informative split (in this output there is none, but there were some in prev iterations), which means the graph is not forming a clean cluster topology at the tested thresholds. The low condition agreement values imply that this full-space graph structure is not directly recovering hypoxia, even if it does detect local similarity relationships.
+
+\needspace{5\baselineskip}\subhead{Hierarchical clustering}
+
+Hierarchical clustering is kept as an interpretability check on the reduced PCA/DR features, not as a full 3,000-gene method. It can become expensive as cell counts grow, so this cell has both a cell-count cap and a wall-clock budget. The metric table should be compared against k-means: agreement between both methods suggests stable broad structure, while disagreement suggests the clusters depend strongly on the clustering rule.
+
+The hierarchical summary supports the same main story as k-means, but it does not sharpen the biological separation enough to change the conclusion. The strongest label alignment again appears in MCF7 SmartSeq, while the remaining datasets show weaker or mixed cluster purity. That means hierarchical clustering is confirming coarse structure, but it is not discovering a fundamentally different biological partition.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{dendrogram}{Sampled dendrograms by dataset.}\end{minipage}\par\medskip
+
+The sampled dendrograms show that hierarchical structure is clearest in MCF7 SmartSeq, where the cells split into two well-separated major branches. HCC1806 SmartSeq still shows a top-level split, but the branches are more heterogeneous and less sharply resolved. In MCF7 DropSeq, the tree becomes more fragmented and supports the presence of extra substructure beyond a simple binary separation, while HCC1806 DropSeq shows the weakest hierarchical organization overall. This suggests that SmartSeq preserves clearer global structure than DropSeq, and that the DropSeq datasets are more affected by sparsity or technical variability.
+
+\needspace{5\baselineskip}\subhead{Density-based clustering}
+
+DBSCAN is included as a conservative density-based check on the reduced PCA/DR features. It can detect irregular islands and mark noise, but it is sensitive to scale and density differences in sparse single-cell data. The useful outputs are the number of clusters and noise fraction: many noise points or one giant cluster means DBSCAN is not adding clear structure here, even if it technically runs.
+
+DBSCAN did not recover meaningful clusters in any dataset: all tested settings assigned every point to noise, yielding zero clusters and no condition agreement. This suggests that the latent geometry in these embeddings is not organized into the kind of dense local groups that DBSCAN expects under the chosen parameters. The result is therefore negative rather than informative for biological separation, and it supports relying on the k-means and hierarchical results for the main clustering interpretation.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{cluster-summary}{Selected clustering results by dataset.}\end{minipage}\par\medskip
+
+The full-data k-means and KNN-graph checks partially address this limitation by using the standardized 3,000-gene matrices directly. But they come with their own assumptions. Mini-batch k-means still favors roughly spherical clusters. KNN-graph components depend strongly on neighbor count, distance pruning, and minimum component size. DBSCAN is very sensitive to density thresholds and, in this notebook, did not recover usable clusters. Hierarchical clustering is easier to interpret, but it is not the best tool for large full-gene matrices when runtime matters.
+
+\par\needspace{8\baselineskip}\begin{center}\large\textsc{Appendix D. Transfer comparisons}\end{center}
+
+The distribution of each measurement tactic's values was examined separately for each dataset-shift category. Rather than focusing solely on average performance, distributional analysis reveals the variability and consistency of transfer outcomes.
+
+Comparing these distributions provides insight into the extent to which biological differences, sequencing technologies, and combined sources of variation influence classifier robustness.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{distribution-a}{ROC-AUC by transfer category.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{distribution-b}{F1 score by transfer category.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{distribution-c}{Accuracy by transfer category.}\end{minipage}\par\medskip
+
+One potential explanation for variation in transfer-learning performance is the size of the shared feature space between datasets. When two datasets share more genes, the classifier retains access to a larger proportion of the information available during training.
+
+To evaluate this hypothesis, transfer performance was compared with the number of shared genes between source and target datasets using accuracy, F1 score, and ROC-AUC. Pearson and Spearman correlations were calculated to assess whether greater gene overlap was associated with stronger transfer performance across multiple evaluation metrics.
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{overlap-a}{Accuracy and shared gene count.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{overlap-b}{F1 score and shared gene count.}\end{minipage}\par\medskip
+
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{overlap-c}{ROC-AUC and shared gene count.}\end{minipage}\par\medskip
+
+\needspace{5\baselineskip}\subhead{Transfer networks}
+Cross-dataset transfer performance was represented as a network to visualize relationships among biological contexts and the flow of transferable hypoxia information.
+\par\medskip\noindent\begin{minipage}{\linewidth}\plot{network-a}{Cross-dataset transfer, accuracy.}\end{minipage}\par\medskip\par\medskip\noindent\begin{minipage}{\linewidth}\plot{network-b}{Cross-dataset transfer, F1 score.}\end{minipage}\par\medskip\par\medskip\noindent\begin{minipage}{\linewidth}\plot{network-c}{Cross-dataset transfer, ROC-AUC.}\end{minipage}\par\medskip\end{multicols}\end{document}
